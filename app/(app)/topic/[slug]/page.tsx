@@ -40,7 +40,8 @@ export default async function TopicPage({ params }: { params: Promise<{ slug: st
   const attempts = progress.quiz_attempts.filter((a) => a.topic === slug);
   const today = todayInTz(progress.settings.timezone);
   const summaryHtml = markdownToHtml(topicToMarkdown(topic, content, progress));
-  const readingText = [topic.summary, ...topic.points, ...topic.units.map((u) => u.unit_name), ...topic.university.map((m) => `${m.module} ${m.institution}`), ...topic.sources.map((x) => `${x.title} ${x.description}`)].join(" ");
+  const sections = topic.sections ?? [];
+  const readingText = [topic.summary, ...sections.flatMap((x) => [x.title, ...x.body]), ...topic.points, ...topic.units.map((u) => u.unit_name), ...topic.university.map((m) => `${m.module} ${m.institution}`), ...topic.sources.map((x) => `${x.title} ${x.description}`)].join(" ");
   const words = readingText.split(/\s+/).filter(Boolean).length;
 
   return (
@@ -72,7 +73,7 @@ export default async function TopicPage({ params }: { params: Promise<{ slug: st
       )}
 
       {!lock.locked && (<>
-      <section className="card" id="acuan">
+      {(topic.units.length > 0 || topic.university.length > 0) && <section className="card" id="acuan">
         <h2 className="text-lg font-semibold text-navy">Acuan</h2>
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           <div>
@@ -99,10 +100,22 @@ export default async function TopicPage({ params }: { params: Promise<{ slug: st
             </ul>
           </div>
         </div>
-      </section>
+      </section>}
+
+      {sections.length > 0 && (
+        <section className="card" id="bahasan">
+          <h2 className="text-lg font-semibold text-navy">Materi</h2>
+          {sections.map((x, i) => (
+            <div key={i} className="mt-5 first:mt-3">
+              <h3 className="text-base font-bold text-navy">{i + 1}. {x.title}</h3>
+              {x.body.map((p, j) => <p key={j} className="mt-2 text-[15px] leading-relaxed text-ink">{p}</p>)}
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="card" id="materi">
-        <h2 className="text-lg font-semibold text-navy">Inti materi</h2>
+        <h2 className="text-lg font-semibold text-navy">{sections.length > 0 ? "Rekap inti materi" : "Inti materi"}</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed">
           {topic.points.map((p, i) => <li key={i}>{p}</li>)}
         </ol>

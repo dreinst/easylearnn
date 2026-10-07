@@ -124,7 +124,7 @@ export default function Sidebar({
         })}
       </nav>
 
-      <div className="mt-5 border-t border-line pt-4">
+      {ongoing.length > 0 && <div className="mt-5 border-t border-line pt-4">
         <div className="mb-1 px-3 text-[11px] font-bold uppercase tracking-[0.04em] text-mute">Sepanjang program</div>
         {ongoing.map((t) => {
           const st = statuses[t.slug];
@@ -136,7 +136,7 @@ export default function Sidebar({
             </Link>
           );
         })}
-      </div>
+      </div>}
       <div className="mt-4 px-3 text-[11px] font-semibold text-mute">Centang hijau: kuis sudah lulus. Gembok: terkunci sampai modul sebelumnya selesai.</div>
     </div>
   );

@@ -2,6 +2,13 @@ import type { Content, Progress, Topic } from "./types";
 import { topicStatus, overall, statusMap } from "./status";
 import { formatYmd } from "./dates";
 import type { Block } from "./pdf";
+import { ROLE_LABEL } from "./roles";
+
+function programLine(content: Content, progress: Progress): string {
+  const role = progress.user.role;
+  const track = role === "owner" || role === "superadmin" ? "event management Enter Event House" : `${ROLE_LABEL[role].toLowerCase()} D'Production`;
+  return `Program belajar ${track}, ${content.phases.filter((p) => p.id !== 0).length} fase, ${content.program_weeks} minggu.`;
+}
 
 const KIND: Record<string, string> = {
   aqf_unit: "Unit AQF", university: "Kampus", standard: "Standar", framework: "Kerangka", guide: "Panduan",
@@ -39,6 +46,7 @@ export function topicToMarkdown(topic: Topic, content: Content, progress?: Progr
     for (const m of topic.university) L.push(`- **${m.module}**, ${m.institution}, [${m.programme}](${m.url})${m.catalogue ? ` (${m.catalogue})` : ""}`);
     L.push("");
   }
+  for (const s of topic.sections ?? []) L.push(`## ${s.title}`, "", ...s.body.flatMap((p) => [p, ""]));
   L.push("## Inti materi", "");
   topic.points.forEach((p, i) => L.push(`${i + 1}. ${p}`));
   L.push("");
@@ -70,6 +78,10 @@ export function topicToBlocks(topic: Topic, content: Content, progress: Progress
   for (const u of topic.units) B.push({ type: "li", text: `${u.unit_code} ${u.unit_name}${u.is_core ? " (unit inti)" : ""}` });
   for (const m of topic.university) B.push({ type: "li", text: `${m.module}, ${m.institution}, ${m.programme}${m.catalogue ? ` (${m.catalogue})` : ""}` });
 
+  for (const s of topic.sections ?? []) {
+    B.push({ type: "h1", text: s.title });
+    for (const p of s.body) B.push({ type: "p", text: p });
+  }
   B.push({ type: "h1", text: "Inti materi" });
   topic.points.forEach((p, i) => B.push({ type: "p", text: `${i + 1}. ${p}` }));
 
@@ -99,6 +111,7 @@ export function topicToText(topic: Topic, content: Content, progress: Progress):
     for (const m of topic.university) L.push(`  • ${m.module}, ${m.institution}, ${m.programme}${m.catalogue ? ` (${m.catalogue})` : ""}`, `      ${m.url}`);
   }
   L.push("");
+  for (const s of topic.sections ?? []) L.push(s.title.toUpperCase(), "", ...s.body.flatMap((p) => [p, ""]));
   L.push("INTI MATERI", "");
   topic.points.forEach((pt, i) => L.push(`  ${i + 1}. ${pt}`));
   L.push("");
@@ -126,7 +139,7 @@ export function recapToMarkdown(content: Content, progress: Progress): string {
   const ordered = [...content.topics].sort((a, b) => a.sort_order - b.sort_order);
   const L: string[] = [];
   L.push("# Recap hasil belajar", "");
-  L.push(`Program belajar event management Enter Event House, 6 fase, ${content.program_weeks} minggu.`, "");
+  L.push(programLine(content, progress), "");
   L.push("| | |", "|---|---|");
   L.push(`| Nama | ${progress.settings.display_name || "-"} |`);
   L.push(`| Mulai program | ${progress.settings.program_start ? formatYmd(progress.settings.program_start, true) : "-"} |`);
@@ -151,7 +164,7 @@ export function recapToBlocks(content: Content, progress: Progress): Block[] {
   const ordered = [...content.topics].sort((a, b) => a.sort_order - b.sort_order);
   const B: Block[] = [];
   B.push({ type: "title", text: "Recap hasil belajar" });
-  B.push({ type: "small", text: `Program belajar event management Enter Event House, 6 fase, ${content.program_weeks} minggu. Acuan AQF SIT50322 Diploma of Event Management.` });
+  B.push({ type: "small", text: `${programLine(content, progress)} Acuan AQF SIT50322 Diploma of Event Management.` });
   B.push({ type: "kv", key: "Nama", value: progress.settings.display_name || "-" });
   B.push({ type: "kv", key: "Mulai program", value: progress.settings.program_start ? formatYmd(progress.settings.program_start, true) : "-" });
   B.push({ type: "kv", key: "Topik selesai", value: `${sum.done} dari ${sum.total}` });
@@ -172,7 +185,7 @@ export function recapToText(content: Content, progress: Progress): string {
   const ordered = [...content.topics].sort((a, b) => a.sort_order - b.sort_order);
   const L: string[] = [];
   L.push("RECAP HASIL BELAJAR", "");
-  L.push(`Program belajar event management Enter Event House, 6 fase, ${content.program_weeks} minggu. Acuan AQF SIT50322 Diploma of Event Management.`, "");
+  L.push(`${programLine(content, progress)} Acuan AQF SIT50322 Diploma of Event Management.`, "");
   L.push(`Nama                  : ${progress.settings.display_name || "-"}`);
   L.push(`Mulai program         : ${progress.settings.program_start ? formatYmd(progress.settings.program_start, true) : "-"}`);
   L.push(`Topik selesai         : ${sum.done} dari ${sum.total}`);

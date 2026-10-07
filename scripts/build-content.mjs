@@ -8,11 +8,19 @@ import { TOPICS_B } from "../content/src/topics-b.mjs";
 import { TOPICS_C } from "../content/src/topics-c.mjs";
 import { unitSource } from "../content/src/units.mjs";
 import { RESOURCES } from "../content/src/resources.mjs";
+import * as lapangan from "../content/src/role-lapangan.mjs";
+import * as teknis from "../content/src/role-teknis.mjs";
+import * as kreatif from "../content/src/role-kreatif.mjs";
+import * as marketing from "../content/src/role-marketing.mjs";
+
+// Jalur per role crew. Topik dan fase tanpa kolom `role` adalah milik owner.
+const TRACKS = [lapangan, teknis, kreatif, marketing];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, "..", "content", "topics.json");
 
-const topics = [...TOPICS_A, ...TOPICS_B, ...TOPICS_C].map((t) => {
+const withRole = (track, list) => list.map((x) => ({ ...x, role: track.ROLE }));
+const topics = [...TOPICS_A, ...TOPICS_B, ...TOPICS_C, ...TRACKS.flatMap((k) => withRole(k, k.TOPICS))].map((t) => {
   const seen = new Set();
   const sources = [];
   const push = (s) => {
@@ -28,7 +36,13 @@ const topics = [...TOPICS_A, ...TOPICS_B, ...TOPICS_C].map((t) => {
   return { ...t, sources, questions };
 });
 
-const content = { version: 1, program_weeks: 24, phases: PHASES, topics };
+const content = {
+  version: 2,
+  program_weeks: 24,
+  role_weeks: Object.fromEntries(TRACKS.map((k) => [k.ROLE, k.WEEKS])),
+  phases: [...PHASES, ...TRACKS.flatMap((k) => withRole(k, k.PHASES))],
+  topics,
+};
 writeFileSync(out, JSON.stringify(content, null, 2) + "\n");
 const nq = topics.reduce((n, t) => n + t.questions.length, 0);
 const ns = topics.reduce((n, t) => n + t.sources.length, 0);

@@ -1,6 +1,8 @@
 import "server-only";
 import { cache } from "react";
-import type { Content, Progress, QuizAttempt, Settings } from "./types";
+import { redirect } from "next/navigation";
+import { sessionUserId } from "./auth";
+import type { Content, Progress, QuizAttempt, Settings, User } from "./types";
 
 const BASE = (process.env.DATA_API_URL || "").replace(/\/$/, "");
 const TOKEN = process.env.DATA_TOKEN || "";
@@ -13,7 +15,14 @@ export class DataError extends Error {
   }
 }
 
+/** Semua data milik satu akun: id akun dari cookie sesi dikirim ke layanan data lewat header x-user. */
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const id = await sessionUserId();
+  if (!id) throw new DataError(401, "Sesi berakhir, silakan masuk lagi");
+  return anon<T>(path, { ...init, headers: { "x-user": id } });
+}
+
+async function anon<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!BASE || !TOKEN) throw new DataError(500, "DATA_API_URL atau DATA_TOKEN belum diisi di environment");
   const res = await fetch(BASE + path, {
     ...init,
@@ -31,9 +40,19 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// Dedup per request (layout + page memanggil keduanya).
-export const getContent = cache(() => call<Content>("/content"));
-export const getProgress = cache(() => call<Progress>("/progress"));
+// Rute akun: belum ada sesi, jadi tanpa header x-user.
+export const login = (data: { email: string; password: string }) => anon<User>("/auth/login", { method: "POST", body: JSON.stringify(data) });
+export const register = (data: { email: string; name: string; password: string; role: string }) =>
+  anon<User>("/auth/register", { method: "POST", body: JSON.stringify(data) });
+
+/** Halaman tanpa sesi yang sah diarahkan ke /login. Dedup per request (layout + page memanggil keduanya). */
+const page = <T>(path: string) =>
+  call<T>(path).catch((e) => {
+    if (e instanceof DataError && e.status === 401) redirect("/login");
+    throw e;
+  });
+export const getContent = cache(() => page<Content>("/content"));
+export const getProgress = cache(() => page<Progress>("/progress"));
 
 export const patchSettings = (patch: Partial<Settings>) => call<Settings>("/settings", { method: "PATCH", body: JSON.stringify(patch) });
 export const resetProgress = () => call<{ ok: true }>("/progress/reset", { method: "POST" });

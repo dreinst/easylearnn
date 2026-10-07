@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "EasyLearnn", template: "%s | EasyLearnn" },
-  description: "Ruang belajar modular event organizing untuk crew D'Production: 6 fase, 24 minggu, 23 topik.",
+  description: "Ruang belajar modular event organizing untuk crew D'Production, dengan modul sesuai posisi tiap orang.",
   manifest: "/manifest.json",
   icons: { icon: "/favicon.png", apple: "/icons/icon-192.png" },
   appleWebApp: { capable: true, title: "EasyLearnn", statusBarStyle: "default" },

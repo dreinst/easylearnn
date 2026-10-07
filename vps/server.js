@@ -34,7 +34,13 @@ if (!TOKEN) {
 }
 
 const CONTENT_FILE = path.join(DATA_DIR, "content.json");
-const PROGRESS_FILE = path.join(DATA_DIR, "progress.json");
+const PROGRESS_FILE = path.join(DATA_DIR, "progress.json"); // progres owner (sudah ada sebelum ada akun)
+const PROGRESS_DIR = path.join(DATA_DIR, "progress"); // progres akun lain: progress/<id>.json
+const USERS_FILE = path.join(DATA_DIR, "users.json");
+const OWNER_ID = "owner";
+// Role yang boleh dipilih saat mendaftar sendiri. Owner dan superadmin hanya dibuat lewat CLI di bawah.
+const CREW_ROLES = ["lapangan", "teknis", "kreatif", "marketing"];
+const ROLES = ["owner", "superadmin", ...CREW_ROLES];
 const JOURNAL_DIR = path.join(DATA_DIR, "jurnal");
 const ATTACH_DIR = path.join(JOURNAL_DIR, "lampiran");
 
@@ -45,6 +51,7 @@ if (pushEnabled) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_
 
 function ensureDirs() {
   fs.mkdirSync(ATTACH_DIR, { recursive: true });
+  fs.mkdirSync(PROGRESS_DIR, { recursive: true });
 }
 
 function readJson(file, fallback) {
@@ -78,14 +85,68 @@ function defaultProgress() {
   };
 }
 
-function loadProgress() {
-  const p = readJson(PROGRESS_FILE, null);
+function progressFile(id) {
+  return id === OWNER_ID ? PROGRESS_FILE : path.join(PROGRESS_DIR, `${id}.json`);
+}
+
+function loadProgress(id = OWNER_ID) {
+  const p = readJson(progressFile(id), null);
   if (!p) {
     const fresh = defaultProgress();
-    writeJson(PROGRESS_FILE, fresh);
+    writeJson(progressFile(id), fresh);
     return fresh;
   }
   return { ...defaultProgress(), ...p, settings: { ...defaultProgress().settings, ...(p.settings || {}) } };
+}
+
+// ---------- akun ----------
+
+const loadUsers = () => readJson(USERS_FILE, []);
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+const hashPassword = (password, salt) => crypto.scryptSync(password, salt, 32).toString("hex");
+
+function checkUserInput({ email, name, password, role }, roles) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw httpError(400, "Email tidak valid");
+  if (!name || name.length > 80) throw httpError(400, "Nama wajib diisi");
+  if (password.length < 8 || password.length > 200) throw httpError(400, "Kata sandi minimal 8 karakter");
+  if (!roles.includes(role)) throw httpError(400, "Role tidak dikenal");
+}
+
+function createUser(input, roles) {
+  const u = { email: String(input.email || "").trim().toLowerCase(), name: String(input.name || "").trim(), password: String(input.password || ""), role: String(input.role || "") };
+  checkUserInput(u, roles);
+  const users = loadUsers();
+  if (users.some((x) => x.email === u.email)) throw httpError(409, "Email sudah terdaftar");
+  // Progres yang sudah ada sebelum ada akun adalah milik owner, jadi owner pertama memakai berkas itu.
+  const id = u.role === "owner" && !users.some((x) => x.id === OWNER_ID) ? OWNER_ID : crypto.randomUUID();
+  const salt = crypto.randomBytes(16).toString("hex");
+  const user = { id, email: u.email, name: u.name, role: u.role, salt, hash: hashPassword(u.password, salt), created_at: new Date().toISOString() };
+  writeJson(USERS_FILE, [...users, user]);
+  const progress = loadProgress(id);
+  if (!progress.settings.display_name) {
+    progress.settings.display_name = u.name;
+    writeJson(progressFile(id), progress);
+  }
+  return user;
+}
+
+// Jalur konten per role: superadmin melihat modul owner.
+const trackOf = (role) => (CREW_ROLES.includes(role) ? role : "owner");
+
+function contentFor(role) {
+  const c = loadContent();
+  const track = trackOf(role);
+  const mine = (x) => (x.role || "owner") === track;
+  return { ...c, program_weeks: (c.role_weeks || {})[track] || c.program_weeks, phases: (c.phases || []).filter(mine), topics: (c.topics || []).filter(mine) };
+}
+
+const authStamps = [];
+function authAllowed() {
+  const now = Date.now();
+  while (authStamps.length && now - authStamps[0] > 10 * 60 * 1000) authStamps.shift();
+  if (authStamps.length >= 60) return false;
+  authStamps.push(now);
+  return true;
 }
 
 function loadContent() {
@@ -144,11 +205,11 @@ function diffDays(a, b) {
   return Math.round((p(b) - p(a)) / 86400000);
 }
 
-function weekOf(programStart, today) {
+function weekOf(programStart, today, weeks) {
   const days = diffDays(programStart, today);
   if (days < 0) return 0;
   const w = Math.floor(days / 7) + 1;
-  return w > PROGRAM_WEEKS ? PROGRAM_WEEKS + 1 : w;
+  return w > weeks ? weeks + 1 : w;
 }
 
 function streakCount(studyDays, today) {
@@ -222,8 +283,27 @@ async function handle(req, res) {
   const ok = given.length === TOKEN.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(TOKEN));
   if (!ok) return send(res, 401, { error: "Token tidak valid" });
 
+  // --- akun ---
+  if ((p === "/auth/register" || p === "/auth/login") && m === "POST") {
+    if (!authAllowed()) throw httpError(429, "Terlalu banyak percobaan, coba lagi beberapa menit lagi");
+    const body = await readBody(req);
+    if (p === "/auth/register") return send(res, 200, publicUser(createUser(body, CREW_ROLES)));
+    const email = String(body.email || "").trim().toLowerCase();
+    const u = loadUsers().find((x) => x.email === email);
+    const given = u ? hashPassword(String(body.password || ""), u.salt) : "";
+    if (!u || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(u.hash))) throw httpError(401, "Email atau kata sandi salah");
+    return send(res, 200, publicUser(u));
+  }
+
+  // Semua rute di bawah ini milik satu akun. Aplikasi mengirim id akun dari sesi lewat header x-user.
+  // Tanpa header (versi aplikasi sebelum ada login) permintaan dianggap dari owner.
+  const uid = String(req.headers["x-user"] || OWNER_ID);
+  const user = loadUsers().find((x) => x.id === uid) || (req.headers["x-user"] ? null : { id: OWNER_ID, email: "", name: "", role: "owner" });
+  if (!user) throw httpError(401, "Akun tidak ditemukan, silakan masuk lagi");
+  const FILE = progressFile(user.id);
+
   // --- konten ---
-  if (p === "/content" && m === "GET") return send(res, 200, loadContent());
+  if (p === "/content" && m === "GET") return send(res, 200, contentFor(user.role));
   if (p === "/content" && m === "PUT") {
     const body = await readBody(req);
     if (!Array.isArray(body.topics) || !Array.isArray(body.phases)) throw httpError(400, "Konten tidak lengkap");
@@ -233,10 +313,10 @@ async function handle(req, res) {
   if (p === "/content/reset" && m === "POST") return send(res, 200, resetContentFromSeed());
 
   // --- progres ---
-  if (p === "/progress" && m === "GET") return send(res, 200, loadProgress());
+  if (p === "/progress" && m === "GET") return send(res, 200, { ...loadProgress(user.id), user: publicUser(user) });
   if (p === "/settings" && m === "PATCH") {
     const body = await readBody(req);
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     const s = progress.settings;
     if ("display_name" in body) s.display_name = String(body.display_name || "").slice(0, 80);
     if ("timezone" in body) {
@@ -253,16 +333,16 @@ async function handle(req, res) {
       s.remind_time = body.remind_time;
     }
     if ("remind_push" in body) s.remind_push = Boolean(body.remind_push);
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, s);
   }
   if (p === "/progress/reset" && m === "POST") {
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     for (const e of progress.evidence) removeEvidenceFiles(e);
     const fresh = defaultProgress();
     fresh.settings = { ...progress.settings, program_start: null };
     fresh.push_subscriptions = progress.push_subscriptions;
-    writeJson(PROGRESS_FILE, fresh);
+    writeJson(FILE, fresh);
     return send(res, 200, { ok: true });
   }
 
@@ -270,7 +350,7 @@ async function handle(req, res) {
   if (p === "/quiz-attempts" && m === "POST") {
     const body = await readBody(req);
     if (typeof body.topic !== "string" || !Array.isArray(body.answers)) throw httpError(400, "Data kuis tidak lengkap");
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     const attempt = {
       id: crypto.randomUUID(),
       topic: body.topic,
@@ -282,7 +362,7 @@ async function handle(req, res) {
     };
     progress.quiz_attempts.push(attempt);
     const day = recordStudyDay(progress, "quiz");
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, { attempt, study_day: day });
   }
 
@@ -293,7 +373,7 @@ async function handle(req, res) {
     const note = String(body.note || "").trim();
     const link = body.link ? String(body.link).trim() : null;
     if (!note && !link && !body.file_base64) throw httpError(400, "Isi catatan, tautan, atau lampiran");
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     const id = crypto.randomUUID().slice(0, 8);
     const tz = progress.settings.timezone || "Asia/Jakarta";
     const day = todayInTz(tz);
@@ -310,17 +390,17 @@ async function handle(req, res) {
     const entry = { id, topic: body.topic, title, note, link, file, journal_file: journalFile, submitted_at: new Date().toISOString() };
     progress.evidence.push(entry);
     recordStudyDay(progress, "evidence");
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, entry);
   }
   const evMatch = p.match(/^\/evidence\/([A-Za-z0-9-]+)$/);
   if (evMatch && m === "DELETE") {
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     const idx = progress.evidence.findIndex((e) => e.id === evMatch[1]);
     if (idx < 0) throw httpError(404, "Bukti kerja tidak ditemukan");
     removeEvidenceFiles(progress.evidence[idx]);
     progress.evidence.splice(idx, 1);
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, { ok: true });
   }
   const fileMatch = p.match(/^\/files\/([A-Za-z0-9._-]+)$/);
@@ -339,23 +419,23 @@ async function handle(req, res) {
   if (p === "/push/subscriptions" && m === "POST") {
     const body = await readBody(req);
     if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) throw httpError(400, "Subscription tidak lengkap");
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     progress.push_subscriptions = progress.push_subscriptions.filter((s) => s.endpoint !== body.endpoint);
     progress.push_subscriptions.push({ endpoint: body.endpoint, keys: { p256dh: body.keys.p256dh, auth: body.keys.auth }, created_at: new Date().toISOString() });
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, { ok: true, count: progress.push_subscriptions.length });
   }
   if (p === "/push/subscriptions" && m === "DELETE") {
     const body = await readBody(req);
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     progress.push_subscriptions = progress.push_subscriptions.filter((s) => s.endpoint !== body.endpoint);
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, { ok: true, count: progress.push_subscriptions.length });
   }
   if (p === "/push/test" && m === "POST") {
-    const progress = loadProgress();
+    const progress = loadProgress(user.id);
     const result = await sendPushToAll(progress, { title: "Production Book", body: "Notifikasi uji berhasil masuk.", url: APP_URL + "/" });
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return send(res, 200, result);
   }
 
@@ -364,7 +444,7 @@ async function handle(req, res) {
     const body = await readBody(req);
     const prompt = String(body.prompt || "").trim();
     if (!prompt) throw httpError(400, "Prompt kosong");
-    if (prompt.length > 20000) throw httpError(413, "Prompt terlalu panjang");
+    if (prompt.length > 40000) throw httpError(413, "Prompt terlalu panjang");
     if (!fs.existsSync(HERMES_BIN)) throw httpError(503, "Hermes tidak ditemukan di " + HERMES_BIN);
     if (!chatAllowed()) throw httpError(429, "Terlalu banyak pertanyaan dalam 10 menit, coba lagi nanti");
     const started = Date.now();
@@ -427,9 +507,17 @@ async function sendPushToAll(progress, payload) {
 // ---------- penjadwal: pengingat harian + pengecek embeddable ----------
 
 async function reminderTick() {
-  const progress = loadProgress();
+  // Akun yang ada, ditambah owner bila belum punya akun (progres lama tetap diingatkan).
+  const users = loadUsers();
+  if (!users.some((u) => u.id === OWNER_ID)) users.push({ id: OWNER_ID, role: "owner" });
+  for (const u of users) await remindUser(u).catch((e) => console.error("reminder", u.id, e));
+}
+
+async function remindUser(user) {
+  const FILE = progressFile(user.id);
+  const progress = loadProgress(user.id);
   const s = progress.settings;
-  if (!s.program_start || !s.remind_push) return;
+  if (!s.program_start || !s.remind_push || !progress.push_subscriptions.length) return;
   const tz = s.timezone || "Asia/Jakarta";
   const now = new Date();
   if (timeInTz(tz, now) !== s.remind_time) return;
@@ -437,22 +525,22 @@ async function reminderTick() {
   if (progress.reminder_log.some((l) => l.day === today && l.channel === "push" && l.status === "sent")) return;
   if (progress.study_days.some((d) => d.day === today)) {
     progress.reminder_log.push({ day: today, channel: "push", status: "skipped_studied", detail: "", sent_at: now.toISOString() });
-    writeJson(PROGRESS_FILE, progress);
+    writeJson(FILE, progress);
     return;
   }
-  const content = loadContent();
-  const week = weekOf(s.program_start, today);
+  const content = contentFor(user.role);
+  const week = weekOf(s.program_start, today, content.program_weeks);
   const topics = (content.topics || []).filter((t) => t.week_from != null && t.week_from <= week && week <= t.week_to);
   const topic = topics[0];
   const streak = streakCount(progress.study_days, today);
-  const title = week === 0 ? "Program belum mulai" : week > PROGRAM_WEEKS ? "Program selesai" : `Minggu ${week}: ${topic ? topic.title : "tanpa topik"}`;
-  const body = `Streak ${streak} hari, belum tercatat hari ini. Kerjakan kuis atau unggah bukti kerja.`;
+  const title = week === 0 ? "Program belum mulai" : week > content.program_weeks ? "Program selesai" : `Minggu ${week}: ${topic ? topic.title : "tanpa topik"}`;
+  const body = `Streak ${streak} hari, belum tercatat hari ini. Kerjakan kuis modul minggu ini.`;
   const url = APP_URL + (topic ? `/topic/${topic.slug}` : "/");
   const r = await sendPushToAll(progress, { title, body, url });
   progress.reminder_log.push({ day: today, channel: "push", status: r.sent > 0 ? "sent" : "failed", detail: JSON.stringify(r), sent_at: now.toISOString() });
   if (progress.reminder_log.length > 400) progress.reminder_log = progress.reminder_log.slice(-400);
-  writeJson(PROGRESS_FILE, progress);
-  console.log("pengingat", today, r);
+  writeJson(FILE, progress);
+  console.log("pengingat", user.id, today, r);
 }
 
 async function checkEmbeddable(url) {
@@ -499,6 +587,32 @@ async function embeddableTick() {
     console.log(`embeddable dicek: ${due.length} sumber`);
   } finally {
     embedRunning = false;
+  }
+}
+
+// ---------- CLI akun ----------
+// Membuat akun (termasuk owner dan superadmin) atau mengganti kata sandi dan role akun yang sudah ada:
+//   node server.js user <email> <kata sandi> [role] [nama]
+// Dijalankan di VPS dengan environment yang sama dengan service (DATA_DIR, DATA_TOKEN).
+if (process.argv[2] === "user") {
+  const [email, password, role, ...name] = process.argv.slice(3);
+  ensureDirs();
+  const users = loadUsers();
+  const old = users.find((x) => x.email === String(email || "").trim().toLowerCase());
+  try {
+    if (old) {
+      const next = { ...old, role: role || old.role, name: name.join(" ") || old.name };
+      checkUserInput({ ...next, password: String(password || "") }, ROLES);
+      next.hash = hashPassword(password, old.salt);
+      writeJson(USERS_FILE, users.map((x) => (x === old ? next : x)));
+      console.log("Akun diperbarui:", publicUser(next));
+    } else {
+      console.log("Akun dibuat:", publicUser(createUser({ email, password, role, name: name.join(" ") }, ROLES)));
+    }
+    process.exit(0);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
   }
 }
 

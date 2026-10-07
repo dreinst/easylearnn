@@ -257,6 +257,7 @@ export default async function Dashboard() {
             </div>
           </section>
 
+          {ongoingTopics(content.topics).length > 0 && (
           <section className="card p-5">
             <h3 className="text-base font-bold text-navy">Sepanjang program</h3>
             <p className="text-xs font-semibold text-mute">Tiga kebiasaan personal yang dilatih terus lewat kuis di tiap fase.</p>
@@ -272,6 +273,7 @@ export default async function Dashboard() {
               })}
             </ul>
           </section>
+          )}
         </div>
       </div>
 

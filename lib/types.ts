@@ -8,12 +8,17 @@ export type SourceKind =
   | "course"
   | "textbook";
 
+export type Role = "owner" | "superadmin" | "lapangan" | "teknis" | "kreatif" | "marketing";
+
+export type User = { id: string; email: string; name: string; role: Role };
+
 export type Phase = {
   id: number; // 0 = sepanjang program, 1..6 = fase mingguan
   name: string;
   week_from: number | null;
   week_to: number | null;
   rationale: string;
+  role?: string; // jalur role crew; kosong = jalur owner
 };
 
 export type Unit = {
@@ -54,6 +59,7 @@ export type Question = {
 
 export type Topic = {
   slug: string;
+  role?: string; // jalur role crew; kosong = jalur owner
   title: string;
   curriculum_ref: string;
   phase_id: number;
@@ -62,6 +68,7 @@ export type Topic = {
   summary: string;
   units: Unit[];
   university: UniversityRef[];
+  sections?: { title: string; body: string[] }[]; // materi versi panjang (modul role crew)
   points: string[];
   evidence_brief: string;
   sources: Source[];
@@ -72,6 +79,7 @@ export type Topic = {
 export type Content = {
   version: number;
   program_weeks: number;
+  role_weeks?: Record<string, number>; // lama program tiap jalur role crew
   phases: Phase[];
   topics: Topic[];
 };
@@ -114,6 +122,7 @@ export type ReminderLog = {
 };
 
 export type Progress = {
+  user: User;
   settings: Settings;
   quiz_attempts: QuizAttempt[];
   study_days: StudyDay[];

@@ -8,6 +8,7 @@ import RoadmapForm from "@/components/RoadmapForm";
 import BrandNav from "@/components/BrandNav";
 import { Aura, Footer } from "@/components/AppShell";
 import { todayInTz } from "@/lib/dates";
+import { ROLE_LABEL } from "@/lib/roles";
 
 export const metadata = { title: "Roadmap" };
 
@@ -20,6 +21,9 @@ export default async function RoadmapPage() {
   const ongoing = content.topics.filter((t) => t.week_from == null).map((t) => ({ slug: t.slug, title: t.title }));
   const statuses = statusMap(content, progress);
   const locked = [...lockedSlugs(content, statuses)];
+  const role = progress.user.role;
+  const crew = role !== "owner" && role !== "superadmin";
+  const fase = content.phases.filter((p) => p.id !== 0).length;
 
   return (
     <div className="relative min-h-screen">
@@ -29,12 +33,15 @@ export default async function RoadmapPage() {
       </header>
       <main className="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-24 lg:px-8">
         <section className="mb-8 max-w-3xl">
-          <span className="eyebrow bg-accent/10 text-accent">Kurikulum standar industri EO</span>
+          <span className="eyebrow bg-accent/10 text-accent">{crew ? `Jalur ${ROLE_LABEL[role]}` : "Kurikulum standar industri EO"}</span>
           <h1 className="mt-3 text-3xl font-bold leading-tight tracking-tight text-navy lg:text-[40px] lg:leading-[48px]">
             Peta perjalanan belajar {content.program_weeks} minggu
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-mute">
-            23 topik kurikulum Enter Event House disusun jadi enam fase yang mengikuti urutan kerja nyata. Pilih tanggal mulai, lalu program berjalan. Timeline bisa digeser kapan saja dari pengaturan tanpa kehilangan progres.
+            {crew
+              ? `${content.topics.length} modul untuk posisi ${ROLE_LABEL[role].toLowerCase()}, satu modul per minggu, disusun jadi ${fase} fase yang mengikuti urutan kerja nyata.`
+              : `${content.topics.length} topik kurikulum Enter Event House disusun jadi ${fase} fase yang mengikuti urutan kerja nyata.`}
+            {" "}Pilih tanggal mulai, lalu program berjalan. Timeline bisa digeser kapan saja dari pengaturan tanpa kehilangan progres.
           </p>
         </section>
         <RoadmapForm

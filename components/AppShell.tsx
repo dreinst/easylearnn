@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import BrandNav from "@/components/BrandNav";
 import Icon from "@/components/Icon";
 
@@ -23,8 +24,14 @@ export function Footer() {
   );
 }
 
-export default function AppShell({ sidebar, streak, userName, children }: { sidebar: React.ReactNode; streak: React.ReactNode; userName: string; children: React.ReactNode }) {
+export default function AppShell({ sidebar, streak, userName, roleLabel, children }: { sidebar: React.ReactNode; streak: React.ReactNode; userName: string; roleLabel: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
   const initial = (userName.trim()[0] || "").toUpperCase();
   return (
     <div className="relative min-h-screen">
@@ -38,15 +45,16 @@ export default function AppShell({ sidebar, streak, userName, children }: { side
           <BrandNav />
           <div className="ml-auto flex items-center gap-3">
             {streak}
-            <div className="flex items-center gap-2 pl-1" title="Profil (segera hadir)">
+            <div className="hidden items-center gap-2 pl-1 sm:flex">
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-sm font-bold text-white">
                 {initial || <Icon name="user" className="h-4 w-4" />}
               </div>
               <div className="hidden flex-col leading-tight sm:flex">
                 <span className="text-sm font-bold text-navy">{userName || "Pembelajar"}</span>
-                <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-mute">Crew D&apos;Production</span>
+                <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-mute">{roleLabel}</span>
               </div>
             </div>
+            <button className="btn-ghost px-3 py-1.5 text-xs" onClick={logout}>Keluar</button>
           </div>
         </div>
       </header>

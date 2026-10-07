@@ -1,12 +1,19 @@
 import { NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
-import { chatViaHermes, DataError, getContent } from "@/lib/data";
+import { chatViaHermes, DataError, getContent, getProgress } from "@/lib/data";
+import { ROLE_LABEL } from "@/lib/roles";
+import type { User } from "@/lib/types";
 import { findTopic } from "@/lib/status";
 import { stripDashes } from "@/lib/humanize";
 
 const MODEL = "claude-haiku-4-5";
 
-const STYLE = `Kamu tutor pribadi untuk Donny, pemilik usaha event organizer dan wedding organizer di Indonesia yang sedang belajar event management memakai kurikulum Enter Event House dengan acuan unit kompetensi AQF SIT50322 dan modul kampus luar negeri.
+const learner = (u: User) =>
+  u.role === "owner" || u.role === "superadmin"
+    ? `${u.name || "Donny"}, pemilik usaha event organizer dan wedding organizer di Indonesia yang sedang belajar event management memakai kurikulum Enter Event House dengan acuan unit kompetensi AQF SIT50322 dan modul kampus luar negeri`
+    : `${u.name || "seorang crew"}, crew D'Production (event organizer di Malang) di posisi ${ROLE_LABEL[u.role].toLowerCase()} yang sedang mengikuti modul belajar mingguan untuk posisinya`;
+
+const style = (u: User) => `Kamu tutor pribadi untuk ${learner(u)}.
 
 Cara menjawab:
 - Bahasa Indonesia yang wajar, seperti kolega berpengalaman yang menjelaskan langsung ke intinya. Contoh diambil dari dunia EO dan WO.
@@ -34,12 +41,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Pesan kosong" }, { status: 400 });
   }
 
+  const STYLE = style((await getProgress()).user);
   let context = "";
   if (body.slug) {
-    const content = await getContent();
-    const t = findTopic(content, String(body.slug));
+    const t = findTopic(await getContent(), String(body.slug));
     if (t) {
-      context = `\n\nTopik yang sedang dibuka pengguna: "${t.title}" (${t.curriculum_ref}).\nRingkasan: ${t.summary}\nInti materi:\n${t.points.map((p) => `- ${p}`).join("\n")}\nUnit AQF terkait: ${t.units.map((u) => `${u.unit_code} ${u.unit_name}`).join("; ")}\nModul kampus pembanding: ${t.university.map((m) => `${m.module} (${m.institution})`).join("; ")}`;
+      context = `\n\nTopik yang sedang dibuka pengguna: "${t.title}" (${t.curriculum_ref}).\nRingkasan: ${t.summary}\n${(t.sections ?? []).map((x) => `${x.title}: ${x.body.join(" ")}`).join("\n")}\nInti materi:\n${t.points.map((p) => `- ${p}`).join("\n")}\nUnit AQF terkait: ${t.units.map((u) => `${u.unit_code} ${u.unit_name}`).join("; ")}\nModul kampus pembanding: ${t.university.map((m) => `${m.module} (${m.institution})`).join("; ")}`;
     }
   }
 

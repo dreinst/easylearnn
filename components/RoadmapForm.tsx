@@ -87,7 +87,7 @@ export default function RoadmapForm({
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-2xl font-bold text-navy">Jalur lintasan kurikulum</h2>
-            <p className="text-sm text-mute">Enam fase berurutan, dari fondasi sampai orang dan hasil.</p>
+            <p className="text-sm text-mute">{phases.filter((p) => p.id !== 0).length} fase berurutan, mengikuti urutan kerja nyata.</p>
           </div>
           {alreadyStarted && (
             <div className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.04em] text-mute">

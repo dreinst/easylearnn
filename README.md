@@ -78,7 +78,13 @@ Cadangan: cukup salin folder `/srv/easylearn/data/`.
 3. Deploy. Setiap push ke `main` otomatis dideploy.
 4. Buka alamat Vercel, pilih tanggal mulai di roadmap.
 
-Aplikasi tidak punya halaman login. Siapa pun yang tahu alamatnya bisa membuka dan mengubah progres, jadi jangan sebarkan alamatnya. Kalau ingin ditutup tanpa menambah login, pakai Deployment Protection di pengaturan proyek Vercel.
+Setiap orang masuk dengan email dan kata sandi di `/login`. Crew mendaftar sendiri di `/register` dan memilih posisinya (crew lapangan, stage dan teknis, kreatif dan konten, marketing dan admin); posisi menentukan modul yang muncul. Akun owner dan superadmin dibuat di VPS, dan perintah yang sama dipakai untuk mengganti kata sandi atau role akun yang sudah ada:
+
+```bash
+cd /srv/easylearn/app && set -a && . ../.env && set +a && node server.js user <email> <kata sandi> <role> <nama>
+```
+
+Role yang dikenal: `owner`, `superadmin`, `lapangan`, `teknis`, `kreatif`, `marketing`. Rinciannya ada di DECISIONS.md nomor 14.
 
 Setelah alamat Vercel diketahui, samakan `APP_URL` di `/srv/easylearn/.env` (dipakai untuk tautan di notifikasi) lalu jalankan `bash vps/deploy.sh` lagi.
 

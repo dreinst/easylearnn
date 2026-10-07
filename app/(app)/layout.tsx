@@ -11,6 +11,7 @@ import Sidebar from "@/components/Sidebar";
 import StreakBadge from "@/components/StreakBadge";
 import Chatbot from "@/components/Chatbot";
 import { lockedSlugs } from "@/lib/progression";
+import { ROLE_LABEL } from "@/lib/roles";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [content, progress] = await Promise.all([getContent(), getProgress()]);
@@ -38,7 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
 
   return (
-    <AppShell sidebar={sidebar} streak={<StreakBadge streak={streak} />} userName={s.display_name}>
+    <AppShell sidebar={sidebar} streak={<StreakBadge streak={streak} />} userName={s.display_name || progress.user.name} roleLabel={ROLE_LABEL[progress.user.role]}>
       {children}
       <Chatbot />
     </AppShell>
