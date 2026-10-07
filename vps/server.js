@@ -22,6 +22,7 @@ const MAX_BODY = 6 * 1024 * 1024; // 6 MB (lampiran base64 maksimal sekitar 4 MB
 const HERMES_BIN = process.env.HERMES_BIN || "/usr/local/bin/hermes";
 const HERMES_MODEL = process.env.HERMES_MODEL || "claude-haiku-4-5";
 const HERMES_PROVIDER = process.env.HERMES_PROVIDER || "anthropic";
+const HERMES_PROFILE = process.env.HERMES_PROFILE || ""; // kosong = profile default Hermes
 const HERMES_TOOLSET = process.env.HERMES_TOOLSET || "clarify"; // toolset paling tidak berbahaya; tanpa terminal, memory, web
 const HERMES_TIMEOUT_MS = Number(process.env.HERMES_TIMEOUT_MS || 120000);
 const CHAT_MAX_PER_10MIN = Number(process.env.CHAT_MAX_PER_10MIN || 40);
@@ -386,6 +387,7 @@ function chatAllowed() {
 function runHermes(prompt) {
   return new Promise((resolve, reject) => {
     const args = ["-z", prompt, "-t", HERMES_TOOLSET, "--safe-mode", "--ignore-rules", "-m", HERMES_MODEL, "--provider", HERMES_PROVIDER];
+    if (HERMES_PROFILE) args.push("-p", HERMES_PROFILE);
     execFile(HERMES_BIN, args, { timeout: HERMES_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, HOME: process.env.HOME || "/root", TERM: "dumb", NO_COLOR: "1" } }, (err, stdout, stderr) => {
       const out = String(stdout || "").replace(/\x1b\[[0-9;]*m/g, "").trim();
       if (err && !out) {
